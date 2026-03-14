@@ -1,0 +1,110 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap");
+
+:root {
+  --primary-color: #2aabee;
+  --accent-color: #7c63ff;
+  --app-bg: #dce9f2;
+  --sidebar-bg: #ffffff;
+  --chat-bg: #f4f8fc;
+  --surface-color: #ffffff;
+  --surface-2: #f2f6fb;
+  --text-color: #1f2a38;
+  --muted-color: #60758d;
+  --line-color: #d8e1ea;
+  --bubble-out: #d5efff;
+  --bubble-in: #ffffff;
+  --bubble-in-text: #1f2a38;
+  --bubble-out-text: #16304c;
+  --primary-contrast: #ffffff;
+  --accent-contrast: #ffffff;
+  --danger-color: #d04e4e;
+  --font-scale: 1;
+  --radius: 14px;
+}
+
+:root[data-theme="dark"] {
+  --surface-color: #1a2735;
+  --surface-2: #13202e;
+  --line-color: #314457;
+  --text-color: #e8f1fd;
+  --muted-color: #9bb2cf;
+  --bubble-in-text: #e8f1fd;
+  --bubble-out-text: #e9f3ff;
+  --danger-color: #f68f8f;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+html {
+  font-size: calc(16px * var(--font-scale));
+}
+
+body {
+  margin: 0;
+  font-family: "Manrope", "Segoe UI", sans-serif;
+  line-height: 1.35;
+  color: var(--text-color);
+  background:
+    radial-gradient(circle at 10% 10%, color-mix(in srgb, var(--primary-color) 22%, transparent) 0%, transparent 33%),
+    radial-gradient(circle at 92% 88%, color-mix(in srgb, var(--accent-color) 20%, transparent) 0%, transparent 28%),
+    var(--app-bg);
+  transition: background-color 0.25s ease, color 0.25s ease, background 0.35s ease;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+input,
+textarea,
+select,
+button {
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 28%, transparent);
+}
+
+::selection {
+  color: var(--primary-contrast);
+  background: color-mix(in srgb, var(--primary-color) 86%, #000 14%);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--muted-color) 45%, transparent);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

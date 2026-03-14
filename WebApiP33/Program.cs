@@ -1,152 +1,122 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
+﻿using System.Text;
+using DotNetEnv;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
-using System.Text;
-using WebApiP33.Models;
-using WebApiP33.Models.DAL;
+using Microsoft.OpenApi.Models;
+using WebApiP33.Configuration;
+using WebApiP33.Data;
+using WebApiP33.Hubs;
+using WebApiP33.Services;
+
+try
+{
+    Env.TraversePath().Load();
+}
+catch
+{
+    // .env is optional; appsettings/environment variables are enough.
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+builder.Configuration.AddEnvironmentVariables();
+
+builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
+builder.Services.Configure<MongoSettings>(builder.Configuration.GetSection(MongoSettings.SectionName));
+
+var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>()
+    ?? throw new InvalidOperationException("JWT settings are missing.");
+
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey));
+
+builder.Services.AddSingleton<MongoContext>();
+builder.Services.AddSingleton<AuthTokenService>();
+builder.Services.AddSingleton<PasswordService>();
+builder.Services.AddSingleton<PresenceTracker>();
+builder.Services.AddSingleton<ChatProjectionService>();
+builder.Services.AddSingleton<ChannelProjectionService>();
+builder.Services.AddSingleton<UserMapper>();
 
 builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(c =>
-{
-    c.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+builder.Services.AddSignalR();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
     {
-        Version = "v1",
-        Title = "WebApiP33",
-    });
-    c.EnableAnnotations();
-});
-
-
-builder.Services.AddDbContext<ChatContext>(options =>
-{
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"));
-});
-
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("AllowAll", builder =>
-    {
-        builder.AllowAnyOrigin()   // Allow requests from any origin
-               .AllowAnyMethod()   // Allow any HTTP method (GET, POST, PUT, etc.)
-               .AllowAnyHeader();  // Allow any header
-    });
-});
-
-var key = Encoding.UTF8.GetBytes(builder.Configuration["JwtSettings:SecretKey"]!);
-builder.Services
-    .AddAuthentication(options =>
-    {
-        options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-        options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-        options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
-    })
-    .AddJwtBearer(options => {
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidateIssuer = false,
-            ValidateAudience = false,
-            ValidateLifetime = true,
+            ValidateIssuer = true,
+            ValidateAudience = true,
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(key),
-            ClockSkew = TimeSpan.FromMinutes(5)
+            ValidateLifetime = true,
+            ValidIssuer = jwtSettings.Issuer,
+            ValidAudience = jwtSettings.Audience,
+            IssuerSigningKey = signingKey,
+            ClockSkew = TimeSpan.FromSeconds(20)
         };
 
-        //options.Events = new JwtBearerEvents
-        //{
-        //    //OnChallenge = context =>
-        //    //{
-        //    //            context.HandleResponse();
-        //    //    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        //    //    context.Response.ContentType = "application/json";
-        //    //    return context.Response.WriteAsync(
-        //    //        JsonSerializer.Serialize(
-        //    //        OperationResult<object>.Fail("Invalid token"))
-        //    //        );
-        //    //},
-        //    //OnForbidden = context =>
-        //    //{
-        //    //    context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        //    //    return Task.CompletedTask;
-        //    //},
-        //    //OnAuthenticationFailed = context =>
-        //    //{
-        //    //    // ╧юф│  тшъюэє║Є№ё , ъюыш ртЄхэЄшЇ│ърЎ│  эх тфрырё 
-        //    //    Console.WriteLine("JWT Auth failed: " + context.Exception.Message);
-        //    //    return Task.CompletedTask;
-        //    //},
-        //};
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var cookieToken = context.Request.Cookies[AuthTokenService.CookieName];
+                if (!string.IsNullOrWhiteSpace(cookieToken))
+                {
+                    context.Token = cookieToken;
+                    return Task.CompletedTask;
+                }
 
+                var queryToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrWhiteSpace(queryToken) && path.StartsWithSegments("/hubs/chat"))
+                {
+                    context.Token = queryToken;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
     });
-
-builder.Services.AddIdentityCore<User>(options => {
-    options.SignIn.RequireConfirmedPhoneNumber = false;
-    options.SignIn.RequireConfirmedEmail = false;
-    options.SignIn.RequireConfirmedAccount = false;
-
-    options.Password.RequireNonAlphanumeric = false;
-    options.Password.RequireUppercase = false;
-    options.Password.RequireLowercase = false;
-    options.Password.RequireDigit = false;
-    options.Password.RequiredLength = 3;
-})
-    .AddRoles<IdentityRole<int>>()
-    .AddEntityFrameworkStores<ChatContext>()
-    .AddDefaultTokenProviders();
 
 builder.Services.AddAuthorization();
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+    {
+        policy.WithOrigins("http://localhost:52356")
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
 
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "WebApiP33 Chat API",
+        Version = "v1"
+    });
+});
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
-
+app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 
-
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat");
 
-app.UseCors("AllowAll");
-
+await app.Services.GetRequiredService<MongoContext>().EnsureIndexesAsync();
 
 app.Run();
-
-
-
-/*
- * 
- * Користувач
- * Повідомлення
- * 
- * Канал
- * 
- * 
- * 
- * 
- * Месенджер
- * 
- * Авторизація
- * Профіль
- * 
- * Пошук користувачів
- * Надіслати повідомлення
- * Завантажити повідомлення
- * 
- * 
- * 
- */ 

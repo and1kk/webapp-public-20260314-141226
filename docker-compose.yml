@@ -1,0 +1,52 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: webapip33-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: ./WebApiP33
+      dockerfile: Dockerfile
+    container_name: webapip33-api
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      MONGOSETTINGS__CONNECTIONSTRING: mongodb://mongo:27017
+      MONGOSETTINGS__DATABASENAME: telegram_clone_db
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    ports:
+      - "5203:8080"
+
+  frontend:
+    build:
+      context: ./vueproject1
+      dockerfile: Dockerfile
+    container_name: webapip33-frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "52356:80"
+
+volumes:
+  mongo_data:
